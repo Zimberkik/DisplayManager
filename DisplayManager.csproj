@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>DisplayManager</AssemblyName>
+    <RootNamespace>DisplayManager</RootNamespace>
+    <Version>1.0.0</Version>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Product>DisplayManager</Product>
+    <Company>ZimSoft</Company>
+    <Copyright>ZimSoft</Copyright>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <DebugType>none</DebugType>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>false</SelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <NoWarn>$(NoWarn);WFO1000;WFO0003</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="Setup\**" />
+    <EmbeddedResource Remove="Setup\**" />
+    <None Remove="Setup\**" />
+  </ItemGroup>
+
+  <!-- Иконка Zimberkik: app.png — исходник, app.ico собирается make-ico.ps1.
+       Оба вшиваются в exe, чтобы трей, заголовок окна и ярлыки брали ОДНУ картинку. -->
+  <ItemGroup>
+    <None Remove="app.ico" />
+    <None Remove="app.png" />
+    <EmbeddedResource Include="app.ico" LogicalName="DisplayManager.app.ico" />
+    <EmbeddedResource Include="app.png" LogicalName="DisplayManager.app.png" />
+  </ItemGroup>
+
+</Project>
