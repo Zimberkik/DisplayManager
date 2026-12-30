@@ -4,6 +4,8 @@
 
 Стек: C# / .NET 10 / WinForms + прямые вызовы WinAPI (CCD API: `QueryDisplayConfig` / `SetDisplayConfig`, `ClipCursor`, `RegisterHotKey`).
 
+![DisplayManager](screenshots/displaymanager.png)
+
 ---
 
 ## Установка
