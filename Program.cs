@@ -105,6 +105,8 @@ namespace DisplayManager
         internal static SettingsForm Settings;
 
         private static Mutex _mutex;
+        /// <summary>Отсчёт перед гашением мониторов (Ctrl+Shift+4).</summary>
+        private static System.Windows.Forms.Timer _screenOffTimer;
         private static EventWaitHandle _showEvent;
         private static System.Windows.Forms.Timer _displayDebounce;
         private static DateTime _lastLayoutFix = DateTime.MinValue;
@@ -215,7 +217,7 @@ namespace DisplayManager
                         }
                         else if (digit == 4 && Config.HotkeyMonitorOff)
                         {
-                            ScreenOffNow();
+                            ScreenOffDelayed();
                         }
                     }));
                 }
@@ -389,9 +391,9 @@ namespace DisplayManager
             lockStubs.Click += (s, e) => ToggleLockStubs();
             menu.Items.Add(lockStubs);
 
-            var monitorsOff = new ToolStripMenuItem("Погасить мониторы" +
+            var monitorsOff = new ToolStripMenuItem("Погасить мониторы через 3 с" +
                 (Config.HotkeysEnabled && Config.HotkeyMonitorOff ? "   (Ctrl+Shift+4)" : ""));
-            monitorsOff.Click += (s, e) => ScreenOffNow();
+            monitorsOff.Click += (s, e) => ScreenOffDelayed();
             menu.Items.Add(monitorsOff);
 
             menu.Items.Add(new ToolStripSeparator());
@@ -611,7 +613,7 @@ namespace DisplayManager
                 case HotkeyManager.ID_EXPLORER_PG:
                 case HotkeyManager.ID_EXPLORER_TOP: RestartExplorer(); break;
                 case HotkeyManager.ID_MONITOROFF:
-                case HotkeyManager.ID_MONITOROFF_ALT: ScreenOffNow(); break;
+                case HotkeyManager.ID_MONITOROFF_ALT: ScreenOffDelayed(); break;
             }
         }
 
@@ -623,6 +625,34 @@ namespace DisplayManager
                 if (ScreenOff != null) ScreenOff.TurnOff();
             }
             catch (Exception ex) { Log.Error("ScreenOffNow", ex); }
+        }
+
+        /// <summary>
+        /// Ctrl+Shift+4: сначала плашка «выключу через 3 с», само гашение — через 3 секунды.
+        /// Повторное нажатие в эти 3 с отменяет отсчёт и начинает его заново.
+        /// Таймер WinForms — чтобы гашение шло в UI-потоке: низкоуровневые хуки
+        /// (мышь/клавиатура) встают только в потоке с циклом сообщений.
+        /// </summary>
+        internal static void ScreenOffDelayed()
+        {
+            try
+            {
+                if (_screenOffTimer == null)
+                {
+                    _screenOffTimer = new System.Windows.Forms.Timer { Interval = 3000 };
+                    _screenOffTimer.Tick += (s, e) =>
+                    {
+                        _screenOffTimer.Stop();
+                        ScreenOffNow();
+                    };
+                }
+
+                _screenOffTimer.Stop();
+                _screenOffTimer.Start();
+                Toast.Show("Мониторы выключатся через 3 с", Theme.Accent);
+                Log.Info("Мониторы погаснут через 3 с");
+            }
+            catch (Exception ex) { Log.Error("ScreenOffDelayed", ex); }
         }
 
         /// <summary>Пересобрать конфиг службы локскрина в фоне.</summary>
