@@ -147,9 +147,25 @@ namespace DisplayManager
         {
             if (!Available) return "служба VoidVolker LockScreen не установлена";
 
+            // пока мониторы погашены, CCD-вызовы могут разбудить экран и дёрнуть топологию
+            if (Program.ScreenOff != null && Program.ScreenOff.Active)
+            {
+                Log.Info("Заглушки локскрина: экран погашен — Sync отложен");
+                return "экран погашен — Sync отложен";
+            }
+
             var monitors = DisplayService.GetActiveMonitors();
             var primary = DisplayService.FindPrimary(monitors);
             if (primary == null) return "не найден основной монитор — ничего не трогаю";
+
+            // ПРЕДОХРАНИТЕЛЬ: при погашенных/переподключающихся мониторах топология
+            // неполная (например, остался один дисплей 1024x600) — такой конфиг службы
+            // сломает заглушки на локскрине. Лучше оставить прошлый рабочий конфиг.
+            if (monitors.Count < 2)
+            {
+                Log.Warn("Заглушки локскрина: активных мониторов " + monitors.Count + " — топология неполная, конфиг не трогаю");
+                return "топология неполная (" + monitors.Count + " монитор) — конфиг не трогаю";
+            }
 
             var primaryRect = new Rectangle(primary.X, primary.Y, primary.Width, primary.Height);
             WritePrimaryRect(primaryRect);

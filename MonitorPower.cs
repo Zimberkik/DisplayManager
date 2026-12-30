@@ -55,6 +55,9 @@ namespace DisplayManager
         private DateTime _armedAt = DateTime.MinValue;
         private DateTime _lastOff = DateTime.MinValue;
 
+        /// <summary>В момент гашения был активен виртуальный монитор (spacedesk).</summary>
+        private bool _hasVirtual;
+
         /// <summary>Страховка: через полчаса «спящего» режима хуки снимаются сами.</summary>
         private const int LimitSeconds = 30 * 60;
 
@@ -64,24 +67,30 @@ namespace DisplayManager
         public event Action Woke;
 
         private int _fights;
-        private DateTime _fightWindow = DateTime.MinValue;
 
         /// <summary>
-        /// Экран реально включился, пока мы спим. Гасим снова — но не бесконечно:
-        /// если кто-то в системе упорно будит экран, через 10 попыток сдаёмся и снимаем хуки.
+        /// Экран реально включился, пока мы спим.
+        ///
+        /// С виртуальным монитором (spacedesk) воевать нельзя: он сам включает дисплей,
+        /// а наше повторное гашение запускает петлю «выключил/включил» — экран мигает
+        /// несколько раз в секунду, а сервер spacedesk перезапускается. Поэтому если
+        /// при гашении был виртуальный монитор — после первого же самопроизвольного
+        /// включения сдаёмся и снимаем хуки. Без виртуальных — не больше 3 попыток.
         /// </summary>
         internal void OnDisplayState(int state)
         {
             if (!Active) return;
             if (state != 1) return;
 
-            if ((DateTime.Now - _fightWindow).TotalSeconds > 5)
+            if (_hasVirtual)
             {
-                _fightWindow = DateTime.Now;
-                _fights = 0;
+                Log.Info("Экран включил виртуальный монитор (spacedesk) — не воюю, снимаю хуки");
+                Disarm();
+                return;
             }
+
             _fights++;
-            if (_fights > 10)
+            if (_fights > 3)
             {
                 Log.Warn("Экран упорно включается сам — снимаю хуки, больше не воюю");
                 Disarm();
@@ -97,10 +106,27 @@ namespace DisplayManager
         {
             try
             {
+                _fights = 0;
+                _hasVirtual = DetectVirtual();
                 Arm();
                 TurnOffRawAsync();
             }
             catch (Exception ex) { Log.Error("MonitorPower.TurnOff", ex); }
+        }
+
+        /// <summary>Есть ли среди активных мониторов виртуальный (spacedesk и т.п.).</summary>
+        private static bool DetectVirtual()
+        {
+            try
+            {
+                foreach (var m in DisplayService.GetActiveMonitors())
+                    if (m.IsVirtual) return true;
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("MonitorPower: не смог проверить виртуальные мониторы: " + ex.Message);
+            }
+            return false;
         }
 
         private void TurnOffRawAsync()
@@ -115,6 +141,26 @@ namespace DisplayManager
                         SMTO_ABORTIFHUNG, 1000, out res);
                 }
                 catch (Exception ex) { Log.Error("MonitorPower: SC_MONITORPOWER", ex); }
+            }) { IsBackground = true };
+            t.Start();
+        }
+
+        /// <summary>
+        /// Явно включить мониторы (SC_MONITORPOWER -1).
+        /// Клавишу, которой будим, мы съедаем — Windows её не видит и сам дисплеи
+        /// не поднимает, поэтому физические панели просыпаются только от этой команды.
+        /// </summary>
+        private void TurnOnRaw()
+        {
+            var t = new Thread(() =>
+            {
+                try
+                {
+                    IntPtr res;
+                    SendMessageTimeout(HWND_BROADCAST, WM_SYSCOMMAND, (IntPtr)SC_MONITORPOWER, (IntPtr)(-1),
+                        SMTO_ABORTIFHUNG, 1000, out res);
+                }
+                catch (Exception ex) { Log.Error("MonitorPower: SC_MONITORPOWER on", ex); }
             }) { IsBackground = true };
             t.Start();
         }
@@ -170,7 +216,9 @@ namespace DisplayManager
                     if (w == WM_KEYDOWN || w == WM_SYSKEYDOWN)
                     {
                         Disarm();
+                        _fights = 0;
                         Log.Info("Мониторы: разбудили клавишей");
+                        TurnOnRaw();     // физические панели поднимаем сами — клавишу мы съели
                         var h = Woke;
                         if (h != null) { try { h(); } catch { } }
                         return (IntPtr)1;   // саму клавишу съедаем — чтобы не нажать лишнего

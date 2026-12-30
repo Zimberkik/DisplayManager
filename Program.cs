@@ -185,7 +185,23 @@ namespace DisplayManager
             ScreenOff = new MonitorPower();
             ScreenOff.Woke += () =>
             {
-                try { Window.BeginInvoke(new Action(() => EnsureLayout("после пробуждения экрана"))); } catch { }
+                // мониторам нужно время проснуться: CCD-вызовы сразу после гашения/включения
+                // могут дёрнуть топологию и заставить spacedesk переподключаться
+                try
+                {
+                    Window.BeginInvoke(new Action(() =>
+                    {
+                        var t = new System.Windows.Forms.Timer { Interval = 1500 };
+                        t.Tick += (s, e) =>
+                        {
+                            t.Stop();
+                            t.Dispose();
+                            EnsureLayout("после пробуждения экрана");
+                        };
+                        t.Start();
+                    }));
+                }
+                catch { }
             };
             Window.DisplayStateChanged += state =>
             {
