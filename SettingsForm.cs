@@ -492,8 +492,8 @@ namespace DisplayManager
         private void BuildPresetsBlock()
         {
             BeginBlock(0, 1, "Пресеты");
-            PresetRow(1, Program.Config.Preset1, "Ctrl+Shift+1");
-            PresetRow(2, Program.Config.Preset2, "Ctrl+Shift+2");
+            PresetRow(1, Program.Config.Preset1, "Ctrl+Shift+Num1");
+            PresetRow(2, Program.Config.Preset2, "Ctrl+Shift+Num2");
         }
 
         private void PresetRow(int number, Preset preset, string hotkey)
@@ -665,15 +665,15 @@ namespace DisplayManager
             _cur.Controls.Add(master);
             _y += P(30);
 
-            HotkeyRow("Только основной", "Ctrl+Shift+1", Program.Config.HotkeyPreset1,
+            HotkeyRow("Только основной", "Ctrl+Shift+Num1", Program.Config.HotkeyPreset1,
                 v => Program.Config.HotkeyPreset1 = v);
-            HotkeyRow("Все мониторы", "Ctrl+Shift+2", Program.Config.HotkeyPreset2,
+            HotkeyRow("Все мониторы", "Ctrl+Shift+Num2", Program.Config.HotkeyPreset2,
                 v => Program.Config.HotkeyPreset2 = v);
             HotkeyRow("Запереть / отпустить мышь", "Ctrl+Shift+P", Program.Config.HotkeyCursor,
                 v => Program.Config.HotkeyCursor = v);
-            HotkeyRow("Перезапуск Explorer", "Ctrl+Shift+3", Program.Config.HotkeyExplorer,
+            HotkeyRow("Перезапуск Explorer", "Ctrl+Shift+Num3", Program.Config.HotkeyExplorer,
                 v => Program.Config.HotkeyExplorer = v);
-            HotkeyRow("Погасить мониторы", "Ctrl+Shift+4", Program.Config.HotkeyMonitorOff,
+            HotkeyRow("Погасить мониторы", "Ctrl+Shift+Num4", Program.Config.HotkeyMonitorOff,
                 v => Program.Config.HotkeyMonitorOff = v);
         }
 

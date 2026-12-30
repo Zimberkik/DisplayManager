@@ -8,20 +8,14 @@ namespace DisplayManager
     /// <summary>Глобальные горячие клавиши через RegisterHotKey + скрытое message-only окно.</summary>
     internal sealed class HotkeyManager : NativeWindow, IDisposable
     {
-        public const int ID_PRESET1 = 1;
-        public const int ID_PRESET2 = 2;
+        // ВАЖНО: цифры здесь НЕ регистрируются. RegisterHotKey не умеет отличать
+        // нумпад от верхнего ряда надёжно (а при выключенном NumLock отдаёт PgDn/End),
+        // поэтому все цифры нумпада обслуживает KeyboardHook по скан-коду.
+        // Здесь остаются только буквенные хоткеи.
         public const int ID_CURSOR = 3;
-        public const int ID_EXPLORER = 4;
-        public const int ID_MONITOROFF = 5;
 
-        // дубли на Ctrl+Alt — на случай, если Ctrl+Shift+цифра занят железом/софтом клавиатуры
-        public const int ID_PRESET1_ALT = 11;
-        public const int ID_PRESET2_ALT = 12;
+        // дубль на Ctrl+Alt — на случай, если Ctrl+Shift+P занят другим софтом
         public const int ID_CURSOR_ALT = 13;
-        public const int ID_EXPLORER_ALT = 14;
-        public const int ID_EXPLORER_PG = 15;   // NumPad3 при выключенном NumLock = PgDn
-        public const int ID_EXPLORER_TOP = 16;  // верхний ряд 3
-        public const int ID_MONITOROFF_ALT = 17; // Ctrl+Alt+4
 
         private readonly HashSet<int> _registered = new HashSet<int>();
         private bool _disposed;

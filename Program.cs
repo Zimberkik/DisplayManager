@@ -212,7 +212,6 @@ namespace DisplayManager
 
             Hotkeys = new HotkeyManager();
             Hotkeys.Pressed += OnHotkey;
-            ApplyHotkeys();
 
             NumpadHook = new KeyboardHook { Enabled = Config.HotkeysEnabled };
             NumpadHook.NumpadDigit += digit =>
@@ -239,6 +238,9 @@ namespace DisplayManager
                 }
                 catch (Exception ex) { Log.Error("Нумпад dispatch", ex); }
             };
+
+            // регистрируем буквенные хоткеи и говорим хуку, какие цифры нумпада обслуживать
+            ApplyHotkeys();
 
             EnsureMainMonitor();
             Overlays.Preload(Config.OverlayImages);
@@ -381,11 +383,11 @@ namespace DisplayManager
         {
             var menu = new ContextMenuStrip { ShowImageMargin = false };
 
-            var p1 = new ToolStripMenuItem("Пресет 1 — только основной" + (Config.HotkeysEnabled && Config.HotkeyPreset1 ? "   (Ctrl+Shift+1)" : ""));
+            var p1 = new ToolStripMenuItem("Пресет 1 — только основной" + (Config.HotkeysEnabled && Config.HotkeyPreset1 ? "   (Ctrl+Shift+Num1)" : ""));
             p1.Click += (s, e) => ApplyPreset(1);
             menu.Items.Add(p1);
 
-            var p2 = new ToolStripMenuItem("Пресет 2 — все мониторы" + (Config.HotkeysEnabled && Config.HotkeyPreset2 ? "   (Ctrl+Shift+2)" : ""));
+            var p2 = new ToolStripMenuItem("Пресет 2 — все мониторы" + (Config.HotkeysEnabled && Config.HotkeyPreset2 ? "   (Ctrl+Shift+Num2)" : ""));
             p2.Click += (s, e) => ApplyPreset(2);
             menu.Items.Add(p2);
 
@@ -396,7 +398,7 @@ namespace DisplayManager
             cur.Click += (s, e) => ToggleCursorLock();
             menu.Items.Add(cur);
 
-            var expl = new ToolStripMenuItem("Перезапустить Explorer" + (Config.HotkeysEnabled && Config.HotkeyExplorer ? "   (Ctrl+Shift+3)" : ""));
+            var expl = new ToolStripMenuItem("Перезапустить Explorer" + (Config.HotkeysEnabled && Config.HotkeyExplorer ? "   (Ctrl+Shift+Num3)" : ""));
             expl.Click += (s, e) => RestartExplorer();
             menu.Items.Add(expl);
 
@@ -408,7 +410,7 @@ namespace DisplayManager
             menu.Items.Add(lockStubs);
 
             var monitorsOff = new ToolStripMenuItem("Погасить мониторы через 3 с" +
-                (Config.HotkeysEnabled && Config.HotkeyMonitorOff ? "   (Ctrl+Shift+4)" : ""));
+                (Config.HotkeysEnabled && Config.HotkeyMonitorOff ? "   (Ctrl+Shift+Num4)" : ""));
             monitorsOff.Click += (s, e) => ScreenOffDelayed();
             menu.Items.Add(monitorsOff);
 
@@ -578,58 +580,40 @@ namespace DisplayManager
             if (Hotkeys == null) return;
             Hotkeys.UnregisterAll();
 
-            if (Config.HotkeysEnabled)
+            if (Config.HotkeysEnabled && Config.HotkeyCursor)
             {
-                if (Config.HotkeyPreset1)
-                {
-                    Hotkeys.Register(HotkeyManager.ID_PRESET1, Win32.MOD_CONTROL | Win32.MOD_SHIFT, 0x31); // 1
-                    Hotkeys.Register(HotkeyManager.ID_PRESET1_ALT, Win32.MOD_CONTROL | Win32.MOD_ALT, 0x31);
-                }
-                if (Config.HotkeyPreset2)
-                {
-                    Hotkeys.Register(HotkeyManager.ID_PRESET2, Win32.MOD_CONTROL | Win32.MOD_SHIFT, 0x32); // 2
-                    Hotkeys.Register(HotkeyManager.ID_PRESET2_ALT, Win32.MOD_CONTROL | Win32.MOD_ALT, 0x32);
-                }
-                if (Config.HotkeyCursor)
-                {
-                    Hotkeys.Register(HotkeyManager.ID_CURSOR, Win32.MOD_CONTROL | Win32.MOD_SHIFT, 0x50);   // P
-                    Hotkeys.Register(HotkeyManager.ID_CURSOR_ALT, Win32.MOD_CONTROL | Win32.MOD_ALT, 0x50);
-                }
-                if (Config.HotkeyExplorer)
-                {
-                    // нумпад в разных режимах отдаёт разные VK — ловим все
-                    Hotkeys.Register(HotkeyManager.ID_EXPLORER, Win32.MOD_CONTROL | Win32.MOD_SHIFT, 0x63); // NumPad3 (NumLock on)
-                    Hotkeys.Register(HotkeyManager.ID_EXPLORER_ALT, Win32.MOD_CONTROL | Win32.MOD_ALT, 0x63);
-                    Hotkeys.Register(HotkeyManager.ID_EXPLORER_PG, Win32.MOD_CONTROL | Win32.MOD_SHIFT, 0x22); // NumPad3 (NumLock off) = PgDn
-                    Hotkeys.Register(HotkeyManager.ID_EXPLORER_TOP, Win32.MOD_CONTROL | Win32.MOD_SHIFT, 0x33); // верхний ряд 3
-                }
-                if (Config.HotkeyMonitorOff)
-                {
-                    // заглавный ряд 4; нумпад4 ловит KeyboardHook по скан-коду
-                    Hotkeys.Register(HotkeyManager.ID_MONITOROFF, Win32.MOD_CONTROL | Win32.MOD_SHIFT, 0x34);
-                    Hotkeys.Register(HotkeyManager.ID_MONITOROFF_ALT, Win32.MOD_CONTROL | Win32.MOD_ALT, 0x34);
-                }
+                // буква — только она и живёт в RegisterHotKey
+                Hotkeys.Register(HotkeyManager.ID_CURSOR, Win32.MOD_CONTROL | Win32.MOD_SHIFT, 0x50);   // P
+                Hotkeys.Register(HotkeyManager.ID_CURSOR_ALT, Win32.MOD_CONTROL | Win32.MOD_ALT, 0x50);
             }
 
-            if (NumpadHook != null) NumpadHook.Enabled = Config.HotkeysEnabled;
+            // ЦИФРЫ — только нумпад и только через KeyboardHook (скан-код не врёт).
+            // Верхний ряд 1–4 ничего не делает: раньше он дублировал эти же действия.
+            if (NumpadHook != null)
+            {
+                NumpadHook.Enabled = Config.HotkeysEnabled;
+                NumpadHook.SetActiveDigits(ActiveNumpadDigits());
+            }
+        }
+
+        /// <summary>Какие цифры нумпада сейчас обслуживаем; остальные проходят мимо хука.</summary>
+        private static int[] ActiveNumpadDigits()
+        {
+            var list = new List<int>();
+            if (Config.HotkeyPreset1) list.Add(1);
+            if (Config.HotkeyPreset2) list.Add(2);
+            if (Config.HotkeyExplorer) list.Add(3);
+            if (Config.HotkeyMonitorOff) list.Add(4);
+            return list.ToArray();
         }
 
         private static void OnHotkey(int id)
         {
             switch (id)
             {
-                case HotkeyManager.ID_PRESET1:
-                case HotkeyManager.ID_PRESET1_ALT: ApplyPreset(1); break;
-                case HotkeyManager.ID_PRESET2:
-                case HotkeyManager.ID_PRESET2_ALT: ApplyPreset(2); break;
                 case HotkeyManager.ID_CURSOR:
                 case HotkeyManager.ID_CURSOR_ALT: ToggleCursorLock(); break;
-                case HotkeyManager.ID_EXPLORER:
-                case HotkeyManager.ID_EXPLORER_ALT:
-                case HotkeyManager.ID_EXPLORER_PG:
-                case HotkeyManager.ID_EXPLORER_TOP: RestartExplorer(); break;
-                case HotkeyManager.ID_MONITOROFF:
-                case HotkeyManager.ID_MONITOROFF_ALT: ScreenOffDelayed(); break;
+                default: Log.Warn("Неизвестный хоткей id=" + id); break;
             }
         }
 
