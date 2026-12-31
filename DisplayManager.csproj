@@ -9,8 +9,8 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>DisplayManager</AssemblyName>
     <RootNamespace>DisplayManager</RootNamespace>
-    <Version>1.0.0</Version>
-    <FileVersion>1.0.0.0</FileVersion>
+    <Version>1.1.0</Version>
+    <FileVersion>1.1.0.0</FileVersion>
     <Product>DisplayManager</Product>
     <Company>ZimSoft</Company>
     <Copyright>ZimSoft</Copyright>
@@ -28,6 +28,12 @@
     <Compile Remove="Setup\**" />
     <EmbeddedResource Remove="Setup\**" />
     <None Remove="Setup\**" />
+
+    <!-- backups\ — копии старых версий файлов. Без этого SDK компилирует их вместе
+         с живыми и сборка падает на CS0111 (члены уже определены). -->
+    <Compile Remove="backups\**" />
+    <EmbeddedResource Remove="backups\**" />
+    <None Remove="backups\**" />
   </ItemGroup>
 
   <!-- Иконка Zimberkik: app.png — исходник, app.ico собирается make-ico.ps1.

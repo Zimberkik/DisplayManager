@@ -73,6 +73,7 @@ namespace DisplayManager
         public bool HotkeyCursor { get; set; } = true;
         public bool HotkeyExplorer { get; set; } = true;
         public bool HotkeyMonitorOff { get; set; } = true;
+        public bool HotkeyIconsRestore { get; set; } = true;
 
         // --- пресеты ---
         public Preset Preset1 { get; set; } = new Preset { Name = "Только основной" };
@@ -84,6 +85,16 @@ namespace DisplayManager
         /// <summary>Те же картинки показывать на экране блокировки (через службу VoidVolker LogonService).</summary>
         public bool LockStubsEnabled { get; set; } = true;
         public Dictionary<string, string> OverlayImages { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        // --- иконки рабочего стола ---
+        /// <summary>Возвращать иконки на место после смены мониторов и других событий.</summary>
+        public bool DesktopIconsEnabled { get; set; } = true;
+
+        /// <summary>Запоминать раскладку автоматически, когда иконки сдвинулись.</summary>
+        public bool IconsAutoSave { get; set; } = true;
+
+        /// <summary>Иконки, оказавшиеся не на основном мониторе, раскладывать по свободным клеткам основного.</summary>
+        public bool IconsKeepOnPrimary { get; set; } = true;
 
         // --- прочее ---
         public bool CursorLockOnStartup { get; set; } = false;

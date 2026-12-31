@@ -10,3 +10,4 @@ dist-setup/
 .vs/
 Thumbs.db
 desktop.ini
+backups/

@@ -20,10 +20,10 @@ namespace DisplayManager
     {
         // ---- логический макет (96 dpi)
         private const int DesignW = 1214;
-        private const int DesignH = 892;
+        private const int DesignH = 956;
         private const int MarginX = 20;
         private const int BlockW = 580;
-        private const int BlockH = 240;
+        private const int BlockH = 258;
         private const int GapX = 14;
         private const int GapY = 14;
         private const int TopY = 10;
@@ -663,7 +663,7 @@ namespace DisplayManager
                 SetStatus(master.Checked ? "Хоткеи включены" : "Хоткеи выключены");
             };
             _cur.Controls.Add(master);
-            _y += P(30);
+            _y += P(26);
 
             HotkeyRow("Только основной", "Ctrl+Shift+Num1", Program.Config.HotkeyPreset1,
                 v => Program.Config.HotkeyPreset1 = v);
@@ -675,17 +675,19 @@ namespace DisplayManager
                 v => Program.Config.HotkeyExplorer = v);
             HotkeyRow("Погасить мониторы", "Ctrl+Shift+Num4", Program.Config.HotkeyMonitorOff,
                 v => Program.Config.HotkeyMonitorOff = v);
+            HotkeyRow("Вернуть иконки на место", "Ctrl+Shift+Num5", Program.Config.HotkeyIconsRestore,
+                v => Program.Config.HotkeyIconsRestore = v);
         }
 
         private void HotkeyRow(string name, string keys, bool value, Action<bool> setter)
         {
-            var row = Row(26);
+            var row = Row(22);
 
             var chk = new FlatCheck
             {
                 Text = "",
                 Checked = value,
-                Bounds = new Rectangle(0, 0, P(26), P(24))
+                Bounds = new Rectangle(0, P(1), P(26), P(20))
             };
             chk.CheckedChanged += (s, e) =>
             {
@@ -696,7 +698,7 @@ namespace DisplayManager
             };
             row.Controls.Add(chk);
 
-            Lbl(row, name, F(9f), Theme.Text, P(28), P(3), P(300));
+            Lbl(row, name, F(9f), Theme.Text, P(28), P(1), P(300));
 
             var k = new Label
             {
@@ -707,7 +709,7 @@ namespace DisplayManager
                 AutoSize = true
             };
             row.Controls.Add(k);
-            k.Location = new Point(row.Width - k.PreferredSize.Width, P(5));
+            k.Location = new Point(row.Width - k.PreferredSize.Width, P(3));
         }
 
         // ------------------------------------------------------------- 5. прочее
@@ -770,6 +772,94 @@ namespace DisplayManager
                 Program.Config.Save();
             };
             _cur.Controls.Add(balloon);
+
+            _y += P(30);
+
+            // --- иконки рабочего стола: заголовок слева, две кнопки справа
+            var iconsCap = new Label
+            {
+                Text = "ИКОНКИ РАБОЧЕГО СТОЛА",
+                Font = F(8f, FontStyle.Bold),
+                ForeColor = Theme.Muted,
+                BackColor = Color.Transparent,
+                AutoSize = true,
+                Location = new Point(P(Pad), _y + P(7))
+            };
+            _cur.Controls.Add(iconsCap);
+
+            var iconsSave = new FlatButton
+            {
+                Text = "Запомнить",
+                Font = F(8.5f, FontStyle.Bold),
+                Bounds = new Rectangle(_cur.Width - P(Pad) - P(226), _y, P(110), P(26))
+            };
+            iconsSave.Click += (s, e) =>
+            {
+                Program.SaveIconLayoutNow();
+                ReloadAll();
+            };
+            _cur.Controls.Add(iconsSave);
+
+            var iconsBack = new FlatButton
+            {
+                Text = "Вернуть",
+                Accent = true,
+                Font = F(8.5f, FontStyle.Bold),
+                Bounds = new Rectangle(_cur.Width - P(Pad) - P(110), _y, P(110), P(26))
+            };
+            iconsBack.Click += (s, e) =>
+            {
+                Program.RestoreIcons("из настроек", true);
+                ReloadAll();
+            };
+            _cur.Controls.Add(iconsBack);
+
+            _y += P(32);
+
+            var iconsRestore = new FlatCheck
+            {
+                Text = "Разрешить работу с иконками (Запомнить / Вернуть)",
+                Checked = Program.Config.DesktopIconsEnabled,
+                Bounds = new Rectangle(P(Pad), _y, InnerW, P(24))
+            };
+            iconsRestore.CheckedChanged += (s, e) =>
+            {
+                Program.Config.DesktopIconsEnabled = iconsRestore.Checked;
+                Program.Config.Save();
+                SetStatus(iconsRestore.Checked ? "Работа с иконками включена" : "Работа с иконками выключена");
+            };
+            _cur.Controls.Add(iconsRestore);
+            _y += P(30);
+
+            var iconsPrimary = new FlatCheck
+            {
+                Text = "Держать иконки только на основном мониторе",
+                Checked = Program.Config.IconsKeepOnPrimary,
+                Bounds = new Rectangle(P(Pad), _y, InnerW, P(24))
+            };
+            iconsPrimary.CheckedChanged += (s, e) =>
+            {
+                Program.Config.IconsKeepOnPrimary = iconsPrimary.Checked;
+                Program.Config.Save();
+                SetStatus(iconsPrimary.Checked ? "Иконки только на основном" : "Иконки могут быть на любом мониторе");
+            };
+            _cur.Controls.Add(iconsPrimary);
+            _y += P(30);
+
+            var iconsAuto = new FlatCheck
+            {
+                Text = "Запоминать раскладку автоматически, когда двигаю иконки",
+                Checked = Program.Config.IconsAutoSave,
+                Bounds = new Rectangle(P(Pad), _y, InnerW, P(24))
+            };
+            iconsAuto.CheckedChanged += (s, e) =>
+            {
+                Program.Config.IconsAutoSave = iconsAuto.Checked;
+                Program.Config.Save();
+                SetStatus(iconsAuto.Checked ? "Автозапоминание раскладки включено" : "Автозапоминание раскладки выключено");
+                if (iconsAuto.Checked) Program.StartIconWatcher();
+            };
+            _cur.Controls.Add(iconsAuto);
         }
 
         // ------------------------------------------------------------- 6. статус
@@ -781,6 +871,12 @@ namespace DisplayManager
             StatusLine("Экранов", monitors.Count.ToString());
             StatusLine("Основной", primary != null ? primary.Title : "—");
             StatusLine("Раскладка", monitors.Count > 1 ? "расширенный (EXTEND)" : "один экран");
+
+            var icons = DesktopIcons.Load();
+            StatusLine("Иконки", icons == null || icons.IsEmpty
+                ? "раскладка не сохранена"
+                : icons.Items.Count + " шт. · " + icons.SavedAt);
+
             StatusLine("Хоткеи", Program.Config.HotkeysEnabled ? "включены" : "выключены");
             StatusLine("Лог", Log.FilePath);
         }

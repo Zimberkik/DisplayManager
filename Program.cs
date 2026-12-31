@@ -115,6 +115,17 @@ namespace DisplayManager
         private static System.Windows.Forms.Timer _lockWatch;
         private static string _lockSignature = "";
 
+        /// <summary>Последняя сохранённая раскладка иконок рабочего стола (кэш icons.json).</summary>
+        internal static IconLayout Icons;
+
+        // --- слежка за иконками: автозапоминание, когда двигаешь сам
+        private static System.Windows.Forms.Timer _iconWatch;
+        private static string _iconWatchKey = "";
+        private static int _iconWatchStable;
+        private static bool _iconWatchSaved;
+        private static DateTime _iconRestoreAt = DateTime.MinValue;
+        private static DateTime _iconTopologyAt = DateTime.MinValue;
+
         [STAThread]
         private static void Main(string[] args)
         {
@@ -136,6 +147,34 @@ namespace DisplayManager
             if (args != null && args.Length > 0 && args[0] == "--lockguard")
             {
                 LockStubs.GuardRun();
+                return;
+            }
+
+            // диагностика: снять раскладку иконок и распечатать (ничего не меняет)
+            if (args != null && args.Length > 0 && args[0] == "--icons-dump")
+            {
+                DumpIcons();
+                return;
+            }
+
+            // самотест записи: снять раскладку и расставить теми же координатами (идемпотентно)
+            if (args != null && args.Length > 0 && args[0] == "--icons-selftest")
+            {
+                IconsSelfTest();
+                return;
+            }
+
+            // план без записи: куда переедут иконки с чужих мониторов
+            if (args != null && args.Length > 0 && args[0] == "--icons-plan")
+            {
+                IconsPlan();
+                return;
+            }
+
+            // диагностика интерфейса: отрисовать окно настроек в PNG (окно за экраном, никому не мешает)
+            if (args != null && args.Length > 0 && args[0] == "--ui-shot")
+            {
+                UiShot(args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "dm-settings.png"));
                 return;
             }
 
@@ -234,6 +273,10 @@ namespace DisplayManager
                         {
                             ScreenOffDelayed();
                         }
+                        else if (digit == 5 && Config.HotkeyIconsRestore)
+                        {
+                            RestoreIcons("по хоткею Ctrl+Shift+Num5", true);
+                        }
                     }));
                 }
                 catch (Exception ex) { Log.Error("Нумпад dispatch", ex); }
@@ -259,6 +302,22 @@ namespace DisplayManager
             };
             autoTimer.Start();
 
+            // иконки рабочего стола: на старте либо возвращаем сохранённую раскладку,
+            // либо (первый запуск) запоминаем ту, что есть сейчас
+            var iconsStart = new System.Windows.Forms.Timer { Interval = 6000 };
+            iconsStart.Tick += (s, e) =>
+            {
+                iconsStart.Stop();
+                iconsStart.Dispose();
+                Icons = DesktopIcons.Load();
+                if (Icons == null || Icons.IsEmpty)
+                    Log.Info("Иконки: сохранённой раскладки нет — разложи иконки и нажми «Запомнить»");
+
+                // иконки сами НЕ расставляются: только вручную (меню трея, кнопка, Ctrl+Shift+Num5)
+                StartIconWatcher();
+            };
+            iconsStart.Start();
+
             SystemEvents.SessionSwitch += OnSessionSwitch;
 
             _displayDebounce = new System.Windows.Forms.Timer { Interval = 1500 };
@@ -266,6 +325,7 @@ namespace DisplayManager
             {
                 _displayDebounce.Stop();
                 EnsureLayout("после смены топологии");
+                _iconTopologyAt = DateTime.Now;
                 System.Threading.Tasks.Task.Run(() => LockStubs.Sync());
             };
 
@@ -426,6 +486,21 @@ namespace DisplayManager
 
             menu.Items.Add(new ToolStripSeparator());
 
+            var iconSave = new ToolStripMenuItem("Запомнить раскладку иконок");
+            iconSave.Click += (s, e) => SaveIconLayoutNow();
+            menu.Items.Add(iconSave);
+
+            var iconBack = new ToolStripMenuItem("Вернуть иконки на место" +
+                (Config.HotkeysEnabled && Config.HotkeyIconsRestore ? "   (Ctrl+Shift+Num5)" : ""));
+            iconBack.Click += (s, e) => RestoreIcons("из меню трея", true);
+            menu.Items.Add(iconBack);
+
+            var iconPrev = new ToolStripMenuItem("Вернуть предыдущую раскладку иконок");
+            iconPrev.Click += (s, e) => RestorePreviousIcons();
+            menu.Items.Add(iconPrev);
+
+            menu.Items.Add(new ToolStripSeparator());
+
             var settings = new ToolStripMenuItem("Настройки…");
             settings.Click += (s, e) => ShowSettings();
             menu.Items.Add(settings);
@@ -452,6 +527,9 @@ namespace DisplayManager
 
         internal static void ApplyPreset(int number)
         {
+            // смена раскладки — главная причина «иконки уехали»: запоминаем, как было
+            SaveIconLayoutQuiet("перед пресетом " + number);
+
             var preset = number == 1 ? Config.Preset1 : Config.Preset2;
             string error;
             bool ok;
@@ -529,6 +607,9 @@ namespace DisplayManager
         /// <summary>Перезапуск оболочки: убиваем explorer.exe и ждём, пока Windows поднимет его сама.</summary>
         internal static void RestartExplorer()
         {
+            // Explorer вернёт иконки из своего кэша — если разрешение уже другое, они съедут
+            SaveIconLayoutQuiet("перед перезапуском Explorer");
+
             System.Threading.Tasks.Task.Run(() =>
             {
                 try
@@ -564,6 +645,7 @@ namespace DisplayManager
                         {
                             if (Tray != null) { Tray.Visible = false; Tray.Visible = true; }
                             Balloon("Explorer перезапущен", ToolTipIcon.Info);
+                            _iconTopologyAt = DateTime.Now;
                         }));
                     }
                     catch { }
@@ -604,6 +686,7 @@ namespace DisplayManager
             if (Config.HotkeyPreset2) list.Add(2);
             if (Config.HotkeyExplorer) list.Add(3);
             if (Config.HotkeyMonitorOff) list.Add(4);
+            if (Config.HotkeyIconsRestore) list.Add(5);
             return list.ToArray();
         }
 
@@ -749,6 +832,7 @@ namespace DisplayManager
             {
                 Log.Info("Основной монитор возвращён в (0,0) " + reason);
                 _lastTopologyChange = DateTime.Now;
+                _iconTopologyAt = DateTime.Now;
             }
             else if (!string.IsNullOrEmpty(error) && error != "основной монитор не активен")
             {
@@ -772,6 +856,7 @@ namespace DisplayManager
                 Log.Info("Пробуждение из сна");
                 _lastTopologyChange = DateTime.MinValue;
                 EnsureLayout("после пробуждения");
+                _iconTopologyAt = DateTime.Now;
 
                 if (_sessionLocked && Config.OverlaysEnabled)
                 {
@@ -873,6 +958,361 @@ namespace DisplayManager
             System.Threading.Tasks.Task.Run(() => LockStubs.Sync());
             if (Settings != null && Settings.Visible) Settings.ReloadAll();
         }
+
+        // ------------------------------------------------------------- иконки рабочего стола
+
+        /// <summary>Сохранить раскладку иконок по кнопке (с уведомлением).</summary>
+        internal static void SaveIconLayoutNow()
+        {
+            try
+            {
+                var cap = DesktopIcons.Capture();
+                if (cap == null || cap.IsEmpty)
+                {
+                    Balloon("Не удалось прочитать иконки рабочего стола", ToolTipIcon.Warning);
+                    return;
+                }
+
+                string why;
+                if (!DesktopIcons.IsSane(cap, out why))
+                {
+                    Log.Warn("Иконки: не сохраняю раскладку — " + why);
+                    Balloon("Раскладка не сохранена: " + why, ToolTipIcon.Warning);
+                    return;
+                }
+
+                DesktopIcons.Save(cap);
+                Icons = cap;
+                Log.Info("Иконки: раскладка сохранена вручную (" + cap.Items.Count + " шт.)");
+                Balloon("Раскладка иконок сохранена (" + cap.Items.Count + ")", ToolTipIcon.Info);
+                if (Settings != null && Settings.Visible) Settings.ReloadAll();
+            }
+            catch (Exception ex) { Log.Error("SaveIconLayoutNow", ex); }
+        }
+
+        /// <summary>
+        /// Тихое сохранение перед разрушительным действием (пресет, перезапуск Explorer).
+        /// Если активен один монитор — не сохраняем: раскладка уже сжата Windows.
+        /// </summary>
+        internal static void SaveIconLayoutQuiet(string reason)
+        {
+            try
+            {
+                if (!Config.DesktopIconsEnabled) return;
+
+                var cap = DesktopIcons.Capture();
+                if (cap == null || cap.IsEmpty) return;
+
+                string why;
+                if (!DesktopIcons.IsSane(cap, out why))
+                {
+                    Log.Warn("Иконки: не запоминаю раскладку (" + reason + ") — " + why);
+                    return;
+                }
+
+                DesktopIcons.Save(cap);
+                Icons = cap;
+                Log.Info("Иконки: раскладка запомнена (" + reason + ", " + cap.Items.Count + " шт.)");
+            }
+            catch (Exception ex) { Log.Error("SaveIconLayoutQuiet", ex); }
+        }
+
+        /// <summary>
+        /// Слежка за иконками: если раскладка изменилась и постояла спокойно — запоминаем её
+        /// автоматически. Работает по конфигурациям мониторов, поэтому чужие снимки не затирает.
+        /// </summary>
+        internal static void StartIconWatcher()
+        {
+            try
+            {
+                if (_iconWatch != null)
+                {
+                    if (!_iconWatch.Enabled && Config.IconsAutoSave) _iconWatch.Start();
+                    return;
+                }
+                _iconWatch = new System.Windows.Forms.Timer { Interval = 2000 };
+                _iconWatch.Tick += (s, e) => IconWatchTick();
+                _iconWatch.Start();
+                Log.Info("Иконки: слежка за раскладкой включена");
+            }
+            catch (Exception ex) { Log.Error("StartIconWatcher", ex); }
+        }
+
+        private static void IconWatchTick()
+        {
+            try
+            {
+                if (!Config.DesktopIconsEnabled || !Config.IconsAutoSave) return;
+
+                // только что вернули раскладку или стол ещё перестраивается — не мешаем
+                if ((DateTime.Now - _iconRestoreAt).TotalSeconds < 5) return;
+                if ((DateTime.Now - _iconTopologyAt).TotalSeconds < 8) return;
+
+                // иконку тащат мышью — подождём
+                if ((Control.MouseButtons & MouseButtons.Left) != 0) return;
+
+                var cap = DesktopIcons.Capture(true);
+                if (cap == null || cap.IsEmpty) return;
+
+                string why;
+                if (!DesktopIcons.IsSane(cap, out why)) return;      // иконки за пределами стола
+                if (HasStackedIcons(cap)) return;                     // свалены в кучу — не запоминаем
+
+                string key = DesktopIcons.Fingerprint(cap);
+                if (key != _iconWatchKey)
+                {
+                    // раскладка поменялась — ждём следующего замера, вдруг ещё тащат
+                    _iconWatchKey = key;
+                    _iconWatchStable = 0;
+                    _iconWatchSaved = false;
+                    return;
+                }
+
+                if (_iconWatchSaved) return;
+                _iconWatchStable++;
+
+                // такая же раскладка уже лежит в файле — зря не пишем
+                var stored = DesktopIcons.Load();
+                if (stored != null && DesktopIcons.Fingerprint(stored) == key)
+                {
+                    _iconWatchSaved = true;
+                    return;
+                }
+
+                DesktopIcons.Save(cap);
+                Icons = cap;
+                _iconWatchSaved = true;
+                Log.Info("Иконки: раскладка запомнена автоматически (" + cap.Items.Count + " шт.)");
+            }
+            catch (Exception ex) { Log.Error("IconWatchTick", ex); }
+        }
+
+        /// <summary>Две иконки в одной точке — признак того, что Windows сгребла их в кучу.</summary>
+        private static bool HasStackedIcons(IconLayout layout)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var it in layout.Items)
+                if (!seen.Add(it.X + "x" + it.Y)) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Вернуть сохранённую раскладку иконок.
+        /// alwaysToast = true — действие руками (хоткей/меню/настройки), показываем плашку.
+        /// alwaysToast = false — автовозврат (смена топологии, Explorer, сон, пресет): ТИХО, без уведомлений.
+        /// </summary>
+        internal static void RestoreIcons(string reason, bool alwaysToast = false)
+        {
+            try
+            {
+                if (!Config.DesktopIconsEnabled)
+                {
+                    if (alwaysToast) Toast.Show("Возврат иконок выключен в настройках", Theme.Orange);
+                    return;
+                }
+
+                // берём раскладку именно под текущую конфигурацию мониторов
+                Icons = DesktopIcons.Load();
+                if (Icons == null || Icons.IsEmpty)
+                {
+                    Log.Info("Иконки: под эту конфигурацию мониторов раскладки нет (" + reason + ") — иконки не трогаю");
+                    if (alwaysToast) Toast.Show("Под эту конфигурацию мониторов раскладка ещё не запомнена", Theme.Orange);
+                    return;
+                }
+
+                int moved;
+                string error;
+                if (DesktopIcons.Apply(Icons, Config.IconsKeepOnPrimary, out moved, out error))
+                {
+                    _iconRestoreAt = DateTime.Now;
+                    Log.Info("Иконки: раскладка возвращена (" + reason + "), переставлено " + moved);
+                    if (alwaysToast)
+                        Toast.Show(moved > 0 ? "Иконки возвращены на место" : "Иконки уже на своих местах",
+                            moved > 0 ? Theme.Accent : Theme.Green);
+                }
+                else
+                {
+                    Log.Warn("Иконки: не удалось вернуть раскладку (" + reason + "): " + error);
+                    if (alwaysToast) Toast.Show("Иконки: " + error, Theme.Orange);
+                }
+
+                if (Settings != null && Settings.Visible) Settings.ReloadAll();
+            }
+            catch (Exception ex) { Log.Error("RestoreIcons", ex); }
+        }
+
+        /// <summary>Вернуть раскладку, которая была до последнего «Запомнить» (файлы меняются местами).</summary>
+        internal static void RestorePreviousIcons()
+        {
+            try
+            {
+                var prev = DesktopIcons.LoadPrevious();
+                if (prev == null || prev.IsEmpty)
+                {
+                    Balloon("Предыдущей раскладки иконок нет", ToolTipIcon.Warning);
+                    return;
+                }
+
+                int moved;
+                string error;
+                if (!DesktopIcons.Apply(prev, Config.IconsKeepOnPrimary, out moved, out error))
+                {
+                    Balloon("Не получилось: " + error, ToolTipIcon.Warning);
+                    return;
+                }
+
+                // меняем файлы местами: текущая уйдёт в icons.prev.json
+                DesktopIcons.Save(prev);
+                Icons = prev;
+                Log.Info("Иконки: возвращена предыдущая раскладка (" + prev.Items.Count + " шт., переставлено " + moved + ")");
+                Balloon("Предыдущая раскладка возвращена", ToolTipIcon.Info);
+                if (Settings != null && Settings.Visible) Settings.ReloadAll();
+            }
+            catch (Exception ex) { Log.Error("RestorePreviousIcons", ex); }
+        }
+
+        /// <summary>
+        /// Проверка записи без последствий: снимаем раскладку и расставляем иконки ТЕМИ ЖЕ
+        /// координатами (без клампа). Если после этого ничего не сдвинулось — запись работает.
+        /// </summary>
+        private static void IconsSelfTest()
+        {
+            var sb = new System.Text.StringBuilder();
+            try
+            {
+                sb.AppendLine("listview=0x" + DesktopIcons.FindDesktopListView().ToInt64().ToString("X"));
+                sb.AppendLine("autoarrange=" + DesktopIcons.AutoArrangeOn());
+
+                var before = DesktopIcons.Capture();
+                sb.AppendLine("before=" + (before == null ? "null" : before.Items.Count.ToString()));
+
+                if (before != null && !before.IsEmpty)
+                {
+                    int moved;
+                    string error;
+                    bool ok = DesktopIcons.Apply(before, false, out moved, out error);
+                    sb.AppendLine("apply=" + ok + " moved=" + moved + " err=" + error);
+
+                    var after = DesktopIcons.Capture();
+                    int diff = 0;
+                    if (after != null)
+                    {
+                        var map = new Dictionary<string, IconPos>();
+                        foreach (var it in after.Items) map[it.Name] = it;
+                        foreach (var it in before.Items)
+                        {
+                            IconPos a;
+                            if (!map.TryGetValue(it.Name, out a)) continue;
+                            if (a.X != it.X || a.Y != it.Y)
+                            {
+                                diff++;
+                                sb.AppendLine("  сдвиг: " + it.Name + " " + it.X + "," + it.Y + " -> " + a.X + "," + a.Y);
+                            }
+                        }
+                    }
+                    sb.AppendLine("after=" + (after == null ? "null" : after.Items.Count.ToString()) + " diff=" + diff);
+                }
+            }
+            catch (Exception ex) { sb.AppendLine("EX " + ex); }
+
+            try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "dm-icons-test.txt"), sb.ToString(), System.Text.Encoding.UTF8); } catch { }
+        }
+
+        /// <summary>План без записи: что и куда переедет при включённом «только на основном».</summary>
+        private static void IconsPlan()
+        {
+            var sb = new System.Text.StringBuilder();
+            try
+            {
+                var cap = DesktopIcons.Capture();
+                if (cap == null || cap.IsEmpty) { sb.AppendLine("раскладка не снята"); }
+                else
+                {
+                    var report = new List<string>();
+                    int moved;
+                    string error;
+                    bool ok = DesktopIcons.Apply(cap, true, out moved, out error, report, true);
+                    sb.AppendLine("ok=" + ok + " err=" + error + " иконок=" + moved);
+                    foreach (var line in report) sb.AppendLine("  " + line);
+                }
+            }
+            catch (Exception ex) { sb.AppendLine("EX " + ex); }
+
+            try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "dm-icons-plan.txt"), sb.ToString(), System.Text.Encoding.UTF8); } catch { }
+        }
+
+        /// <summary>Диагностика: DisplayManager.exe --icons-dump → %TEMP%\dm-icons.txt</summary>
+        private static void DumpIcons()
+        {
+            var sb = new System.Text.StringBuilder();
+            try
+            {
+                IntPtr list = DesktopIcons.FindDesktopListView();
+                sb.AppendLine("listview=0x" + list.ToInt64().ToString("X"));
+                sb.AppendLine("autoarrange=" + DesktopIcons.AutoArrangeOn());
+                sb.AppendLine("count=" + DesktopIcons.Count());
+                sb.AppendLine("virtual=" + SystemInformation.VirtualScreen);
+                sb.AppendLine("primary=" + Screen.PrimaryScreen.Bounds);
+
+                // хранилище раскладок: что лежит и что выберется сейчас
+                string sig = DesktopIcons.CurrentSignature();
+                sb.AppendLine("signature=" + sig);
+                var store = DesktopIcons.LoadStore();
+                sb.AppendLine("layouts=" + store.Layouts.Count);
+                foreach (var l in store.Layouts)
+                    sb.AppendLine("  [" + l.SavedAt + "] " + l.Items.Count + " шт., prev " +
+                        (l.PrevItems == null ? 0 : l.PrevItems.Count) + ", sig=" +
+                        (l.Signature == "" ? "(старый формат)" : l.Signature));
+
+                var pick = DesktopIcons.Load();
+                sb.AppendLine("picked=" + (pick == null ? "нет — иконки не трогаем" :
+                    pick.SavedAt + " (" + pick.Items.Count + " шт., " +
+                    (pick.Signature == sig ? "точное совпадение" : "подходит по размеру") + ")"));
+                if (pick != null)
+                    sb.AppendLine("picked_fits=" + DesktopIcons.FitsDesktop(pick, SystemInformation.VirtualScreen));
+
+                var cap = DesktopIcons.Capture();
+                if (cap != null)
+                {
+                    sb.AppendLine("captured=" + cap.Items.Count);
+                    foreach (var it in cap.Items) sb.AppendLine("  " + it.X + "," + it.Y + "  " + it.Name);
+                }
+            }
+            catch (Exception ex) { sb.AppendLine("EX " + ex); }
+
+            try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "dm-icons.txt"), sb.ToString(), System.Text.Encoding.UTF8); } catch { }
+        }
+
+        /// <summary>Диагностика: DisplayManager.exe --ui-shot [путь.png] — отрисовать окно настроек в файл.</summary>
+        private static void UiShot(string path)
+        {
+            try
+            {
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                Config = AppConfig.Load();
+
+                var f = new SettingsForm();
+                f.StartPosition = FormStartPosition.Manual;
+                f.Location = new Point(-6000, 0);
+                f.ShowInTaskbar = false;
+                f.Show();
+                for (int i = 0; i < 30; i++) { Application.DoEvents(); Thread.Sleep(20); }
+
+                using (var bmp = new Bitmap(f.ClientSize.Width, f.ClientSize.Height))
+                {
+                    // DrawToBitmap не зависит от DWM: рисует контролы напрямую, окно может быть за экраном
+                    f.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
+                    bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+                }
+                f.Close();
+                Log.Info("UI-снимок сохранён: " + path);
+            }
+            catch (Exception ex) { Log.Error("UiShot", ex); }
+        }
+
+        [DllImport("user32.dll")]
+        private static extern bool PrintWindow(IntPtr hWnd, IntPtr hdc, uint flags);
 
         // ------------------------------------------------------------- прочее
 
