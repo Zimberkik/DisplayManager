@@ -378,7 +378,16 @@ namespace DisplayManager
             return (s ?? "").Replace("\r\n", "\n").Replace("\r", "\n").Trim();
         }
 
-        private static void RestartService()
+        /// <summary>
+        /// Перезапустить службу. Вызывается и из Sync (уже под _gate — lock реентрантный),
+        /// и из сторожа памяти, поэтому блокировка внутри.
+        /// </summary>
+        internal static void RestartService()
+        {
+            lock (_gate) RestartServiceLocked();
+        }
+
+        private static void RestartServiceLocked()
         {
             RunSc("stop " + ServiceName);
             for (int i = 0; i < 40; i++)
@@ -394,6 +403,78 @@ namespace DisplayManager
                 if (QueryState() == "RUNNING") { Log.Info("Служба локскрина перезапущена"); return; }
             }
             Log.Error("Служба локскрина не перезапустилась (" + QueryState() + ")", null);
+        }
+
+        /// <summary>
+        /// Жёсткий перезапуск: убиваем процессы службы МИНУЯ её OnStop (который гасит
+        /// Wallpaper.exe) и поднимаем заново. Картинки на локскрине остаются висеть —
+        /// их рисуют отдельные процессы, которые переживают смерть службы.
+        /// Новый экземпляр про локскрин не знает (он реагирует только на старт LogonUI.exe),
+        /// поэтому сирот Wallpaper.exe убираем сами при разблокировке.
+        /// </summary>
+        internal static bool HardRestartService()
+        {
+            lock (_gate)
+            {
+                EnableDebugPrivilege();
+
+                try
+                {
+                    foreach (var p in Process.GetProcessesByName(ServiceName))
+                    {
+                        try { p.Kill(); Log.Warn("Убит процесс службы, PID " + p.Id); }
+                        catch (Exception ex) { Log.Warn("Не удалось убить " + ServiceName + " (" + p.Id + "): " + ex.Message); }
+                        finally { p.Dispose(); }
+                    }
+                }
+                catch (Exception ex) { Log.Error("HardRestartService: kill", ex); }
+
+                // ждём, пока процессы реально исчезнут
+                for (int i = 0; i < 40; i++)
+                {
+                    if (CountProcs(ServiceName) == 0) break;
+                    Thread.Sleep(200);
+                }
+
+                // поднимаем (sc start может ответить ошибкой, хотя служба уже стартует — проверяем состояние)
+                for (int attempt = 0; attempt < 2; attempt++)
+                {
+                    RunSc("start " + ServiceName);
+                    for (int i = 0; i < 40; i++)
+                    {
+                        Thread.Sleep(250);
+                        if (QueryState() == "RUNNING") return true;
+                    }
+                    Thread.Sleep(1000);
+                }
+
+                Log.Error("Служба локскрина не поднялась после жёсткого убийства (" + QueryState() + ")", null);
+                return false;
+            }
+        }
+
+        /// <summary>Сколько процессов службы сейчас живо (0 — служба лежит).</summary>
+        internal static int ServiceProcCount()
+        {
+            return CountProcs(ServiceName);
+        }
+
+        /// <summary>Сколько Wallpaper.exe рисует сейчас (свои + сироты).</summary>
+        internal static int WallpaperCount()
+        {
+            return CountProcs("Wallpaper");
+        }
+
+        private static int CountProcs(string name)
+        {
+            try
+            {
+                var all = Process.GetProcessesByName(name);
+                int n = all.Length;
+                foreach (var p in all) { try { p.Dispose(); } catch { } }
+                return n;
+            }
+            catch { return -1; }
         }
 
         private static string QueryState()

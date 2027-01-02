@@ -112,6 +112,9 @@ namespace DisplayManager
         private static DateTime _lastLayoutFix = DateTime.MinValue;
         private static DateTime _lastTopologyChange = DateTime.MinValue;
         private static bool _sessionLocked;
+
+        /// <summary>Сессия заблокирована (локскрин открыт).</summary>
+        internal static bool SessionLocked { get { return _sessionLocked; } }
         private static System.Windows.Forms.Timer _lockWatch;
         private static string _lockSignature = "";
 
@@ -319,6 +322,9 @@ namespace DisplayManager
             iconsStart.Start();
 
             SystemEvents.SessionSwitch += OnSessionSwitch;
+
+            // сторож памяти службы локскрина: она течёт на WMI-событиях процессов
+            ServiceWatch.Start();
 
             _displayDebounce = new System.Windows.Forms.Timer { Interval = 1500 };
             _displayDebounce.Tick += (s, e) =>
@@ -892,6 +898,7 @@ namespace DisplayManager
                 StopLockWatch();
                 Overlays.Hide();
                 if (CursorLock.Active) CursorLock.Disable();
+                ServiceWatch.OnUnlock();
                 System.Threading.Tasks.Task.Run(() => LockStubs.Sync());
             }
         }
