@@ -22,8 +22,15 @@
     <NoWarn>$(NoWarn);WFO1000;WFO0003</NoWarn>
   </PropertyGroup>
 
+  <PropertyGroup>
+    <!-- Какой exe приложения вшивать внутрь установщика. По умолчанию — обычная
+         (framework-dependent) сборка из dist. Автономная сборка передаёт свой:
+           dotnet publish Setup\Setup.csproj -p:AppExe=..\dist-full\DisplayManager.exe -->
+    <AppExe Condition="'$(AppExe)' == ''">..\dist\DisplayManager.exe</AppExe>
+  </PropertyGroup>
+
   <ItemGroup>
-    <EmbeddedResource Include="..\dist\DisplayManager.exe" LogicalName="DisplayManager.exe" />
+    <EmbeddedResource Include="$(AppExe)" LogicalName="DisplayManager.exe" />
   </ItemGroup>
 
 </Project>

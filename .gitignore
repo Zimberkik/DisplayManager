@@ -3,6 +3,7 @@ obj/
 dist/
 dist-full/
 dist-setup/
+dist-setup-full/
 *.log
 *.pdb
 *.user
